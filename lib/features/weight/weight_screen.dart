@@ -2,12 +2,14 @@ import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import '../../core/gemini_load.dart';
 import '../auth/sign_out_button.dart';
 import 'add_edit_weight_screen.dart';
 import 'goal.dart';
 import 'goal_screen.dart';
 import 'health_sync_button.dart';
 import 'weight_entry.dart';
+import 'weight_forecast.dart';
 import 'weight_provider.dart';
 
 class _Row {
@@ -68,6 +70,13 @@ class WeightScreen extends StatelessWidget {
                     child: _HeroCard(provider: p),
                   ),
                 ),
+                if (p.entries.length >= 2)
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                      child: _ForecastCard(provider: p),
+                    ),
+                  ),
                 if (p.entries.isNotEmpty)
                   SliverToBoxAdapter(
                     child: Padding(
@@ -115,6 +124,136 @@ class WeightScreen extends StatelessWidget {
             ),
     );
   }
+}
+
+class _ForecastCard extends StatelessWidget {
+  final WeightProvider provider;
+  const _ForecastCard({required this.provider});
+
+  @override
+  Widget build(BuildContext context) {
+    final token = provider.entries
+        .map((e) => '${e.id}:${e.weightKg}:${e.date.millisecondsSinceEpoch}')
+        .join('|');
+    return GeminiLoad<WeightForecast>(
+      token: '$token|${provider.goal?.targetWeightKg}|${provider.goal?.type}',
+      load: () => WeightForecast.analyze(
+        provider.entries,
+        goal: provider.goal,
+      ),
+      loading: const Card(
+        child: Padding(
+          padding: EdgeInsets.all(16),
+          child: Text('OpenAI analyse vos pesées…'),
+        ),
+      ),
+      builder: (context, forecast) => _ForecastBody(forecast: forecast),
+    );
+  }
+}
+
+class _ForecastBody extends StatelessWidget {
+  final WeightForecast forecast;
+  const _ForecastBody({required this.forecast});
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final alert = forecast.rapidLoss;
+
+    return Card(
+      color: alert ? scheme.errorContainer : scheme.surfaceContainerLow,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              alert ? 'Alerte' : 'Prévision',
+              style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                color: alert ? scheme.onErrorContainer : scheme.primary,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              forecast.headline,
+              style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text('Rythme estimé ${forecast.paceLabel}.'),
+            const SizedBox(height: 12),
+            SizedBox(
+              height: 88,
+              width: double.infinity,
+              child: CustomPaint(
+                painter: _TrendPainter(
+                  forecast: forecast,
+                  line: scheme.primary,
+                  dot: scheme.secondary,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _TrendPainter extends CustomPainter {
+  final WeightForecast forecast;
+  final Color line;
+  final Color dot;
+
+  _TrendPainter({
+    required this.forecast,
+    required this.line,
+    required this.dot,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final points = forecast.actual;
+    if (points.length < 2) return;
+    final weights = [
+      ...points.map((e) => e.weightKg),
+      forecast.lineStartKg,
+      forecast.lineEndKg,
+    ];
+    final minY = weights.reduce((a, b) => a < b ? a : b);
+    final maxY = weights.reduce((a, b) => a > b ? a : b);
+    final span = (maxY - minY).abs() < 0.2 ? 1.0 : maxY - minY;
+    final start = points.first.date;
+    final end = points.last.date;
+    final days = end.difference(start).inHours / 24;
+    if (days <= 0) return;
+
+    Offset at(DateTime date, double kg) {
+      final x = (date.difference(start).inHours / 24) / days * size.width;
+      final y = size.height - ((kg - minY) / span) * (size.height - 8) - 4;
+      return Offset(x, y);
+    }
+
+    final trend = Paint()
+      ..color = line
+      ..strokeWidth = 2
+      ..style = PaintingStyle.stroke;
+    canvas.drawLine(
+      at(start, forecast.lineStartKg),
+      at(end, forecast.lineEndKg),
+      trend,
+    );
+    final mark = Paint()..color = dot;
+    for (final entry in points) {
+      canvas.drawCircle(at(entry.date, entry.weightKg), 3.5, mark);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _TrendPainter oldDelegate) =>
+      oldDelegate.forecast != forecast;
 }
 
 class _HeroCard extends StatelessWidget {

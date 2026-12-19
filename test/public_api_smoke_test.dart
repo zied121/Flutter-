@@ -4,11 +4,12 @@ import 'package:main_app/features/meals/data/meal_db_api.dart';
 import 'package:main_app/features/weight/coach_service.dart';
 
 void main() {
-  test('coach uses the shared Gemini key and still answers', () async {
+  test('coach uses the shared OpenAI key and still answers', () async {
     final service = CoachService();
     expect(service.hasCredentials, isTrue);
     final result = await service.chat(
       contextSummary: 'Poids actuel : 80.0 kg.',
+      facts: const CoachFacts(weightKg: 80),
       history: const [],
       userMessage: "Donne-moi un plan d'action sur 7 jours",
     );

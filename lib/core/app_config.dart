@@ -1,15 +1,14 @@
-/// Clé Gemini : https://aistudio.google.com/apikey
-/// Soit elle est collée ici, soit tu lances :
-/// flutter run --dart-define=GEMINI_API_KEY=ta_cle
-/// flutter run --dart-define=GEMINI_MODEL=gemini-flash-latest
+/// Clé OpenAI : ne pas la coller dans le dépôt.
+/// flutter run --dart-define=OPENAI_API_KEY=ta_cle
+/// flutter run --dart-define=OPENAI_MODEL=gpt-4.1-mini
 class AppConfig {
-  static const geminiApiKey = String.fromEnvironment(
-    'GEMINI_API_KEY',
+  static const openaiApiKey = String.fromEnvironment(
+    'OPENAI_API_KEY',
     defaultValue: '',
   );
-  static const geminiModel = String.fromEnvironment(
-    'GEMINI_MODEL',
-    defaultValue: 'gemini-flash-latest',
+  static const openaiModel = String.fromEnvironment(
+    'OPENAI_MODEL',
+    defaultValue: 'gpt-4.1-mini',
   );
 
   /// Web OAuth client ID from Google Cloud. Android also needs an Android
@@ -20,6 +19,6 @@ class AppConfig {
         '398876415878-tcp8anmiqvpd2datpfh7t47d4rgg4ipe.apps.googleusercontent.com',
   );
 
-  static bool get hasGeminiKey => geminiApiKey.trim().isNotEmpty;
+  static bool get hasOpenAiKey => openaiApiKey.trim().isNotEmpty;
   static bool get hasGoogleSignIn => googleServerClientId.trim().isNotEmpty;
 }

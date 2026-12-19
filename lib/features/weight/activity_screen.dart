@@ -2,12 +2,16 @@ import 'package:material_ui/material_ui.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/gemini_load.dart';
 import 'weight_provider.dart';
 import 'weight_screen.dart';
 import 'activity_log.dart';
 import 'activity_provider.dart';
 import 'activity_suggester.dart';
 import 'activity_type.dart';
+import 'profile_insight.dart';
+import 'profile_provider.dart';
+import 'training_program.dart';
 import '../auth/sign_out_button.dart';
 import 'add_edit_activity_screen.dart';
 
@@ -20,16 +24,8 @@ class ActivityScreen extends StatelessWidget {
     final wp = context.watch<WeightProvider>();
     final weight = wp.latest?.weightKg ?? 70.0;
 
-    final suggestions = p.isToday
-        ? ActivitySuggester.suggest(
-            goal: wp.goal?.type,
-            weekEqMinutes: p.weekEquivalentMinutes,
-            todayMinutes: p.dayMinutes,
-            doneThisWeek: p.typesThisWeek,
-            doneToday: p.typesToday,
-            strengthSessions: p.strengthSessions,
-          )
-        : <Suggestion>[];
+    final suggestionToken =
+        '${wp.goal?.type}|${p.weekEquivalentMinutes}|${p.dayMinutes}|${p.strengthSessions}|$weight|${p.typesThisWeek}|${p.typesToday}';
 
     return Scaffold(
       appBar: AppBar(
@@ -69,6 +65,7 @@ class ActivityScreen extends StatelessWidget {
                   ),
                 ],
                 _SummaryCard(provider: p),
+                const _ProgramCard(),
                 if (p.isToday && p.dayMinutes >= 90) ...[
                   const SizedBox(height: 12),
                   const _InfoBox(
@@ -76,17 +73,40 @@ class ActivityScreen extends StatelessWidget {
                     'vous hydrater : la récupération fait partie du progrès.',
                   ),
                 ],
-                if (suggestions.isNotEmpty) ...[
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(8, 24, 8, 8),
-                    child: Text(
-                      'Propositions pour aujourd\'hui',
-                      style: Theme.of(context).textTheme.titleMedium,
+                if (p.isToday)
+                  GeminiLoad<List<Suggestion>>(
+                    token: suggestionToken,
+                    load: () => ActivitySuggester.suggest(
+                      goal: wp.goal?.type,
+                      weekEqMinutes: p.weekEquivalentMinutes,
+                      todayMinutes: p.dayMinutes,
+                      doneThisWeek: p.typesThisWeek,
+                      doneToday: p.typesToday,
+                      strengthSessions: p.strengthSessions,
+                      weightKg: weight,
                     ),
+                    loading: const Padding(
+                      padding: EdgeInsets.fromLTRB(8, 24, 8, 8),
+                      child: Text('OpenAI prépare les propositions du jour…'),
+                    ),
+                    builder: (context, suggestions) {
+                      if (suggestions.isEmpty) return const SizedBox.shrink();
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(8, 24, 8, 8),
+                            child: Text(
+                              'Propositions pour aujourd\'hui',
+                              style: Theme.of(context).textTheme.titleMedium,
+                            ),
+                          ),
+                          for (final s in suggestions)
+                            _SuggestionTile(s: s, weightKg: weight),
+                        ],
+                      );
+                    },
                   ),
-                  for (final s in suggestions)
-                    _SuggestionTile(s: s, weightKg: weight),
-                ],
                 Padding(
                   padding: const EdgeInsets.fromLTRB(8, 24, 8, 8),
                   child: Text(
@@ -109,6 +129,97 @@ class ActivityScreen extends StatelessWidget {
                 ),
               ],
             ),
+    );
+  }
+}
+
+class _ProgramCard extends StatelessWidget {
+  const _ProgramCard();
+
+  @override
+  Widget build(BuildContext context) {
+    final profile = context.watch<ProfileProvider>().profile;
+    final weight = context.watch<WeightProvider>();
+    final kg = weight.latest?.weightKg;
+    if (profile == null || kg == null) return const SizedBox.shrink();
+    final logged = context.watch<ActivityProvider>().weekMinutes;
+    final scheme = Theme.of(context).colorScheme;
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 16),
+      child: GeminiLoad<TrainingProgram>(
+        token: '${profile.age}|${profile.activity}|$kg|$logged|${weight.goal?.type}',
+        load: () async {
+          final insight = await ProfileInsight.analyze(
+            profile: profile,
+            weightKg: kg,
+            loggedMinutes: logged == 0 ? null : logged,
+          );
+          if (insight == null) {
+            throw Exception('Profil indisponible');
+          }
+          return TrainingProgram.analyze(
+            profileName: insight.name,
+            profileExplanation: insight.explanation,
+            goal: weight.goal?.type ?? insight.suggestedType,
+            weightKg: kg,
+            weekMinutes: logged,
+          );
+        },
+        loading: const Card(
+          child: Padding(
+            padding: EdgeInsets.all(16),
+            child: Text('OpenAI prépare le programme de la semaine…'),
+          ),
+        ),
+        builder: (context, program) => Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Programme · semaine ${program.weekOfMonth}',
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  '${program.calories(kg)} kcal prévues · ${program.reason}',
+                  style: TextStyle(color: scheme.onSurfaceVariant),
+                ),
+                const SizedBox(height: 8),
+                for (final session in program.sessions)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(session.type.icon, color: scheme.primary),
+                    title: Text(
+                      '${session.weekdayLabel} · ${session.type.label} · ${session.minutes} min',
+                    ),
+                    subtitle: Text(
+                      '≈ ${estimateKcal(type: session.type, intensity: session.intensity, minutes: session.minutes, weightKg: kg).round()} kcal',
+                    ),
+                    trailing: const Icon(Icons.add),
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => AddEditActivityScreen(
+                          preset: Suggestion(
+                            session.type,
+                            session.intensity,
+                            session.minutes,
+                            program.reason,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

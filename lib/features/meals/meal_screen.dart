@@ -1,19 +1,20 @@
-import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/app_nav.dart';
 import '../../core/app_session.dart';
+import '../../core/gemini_load.dart';
 import '../weight/nutrition_calculation.dart';
 import '../weight/profile_provider.dart';
 import '../weight/weight_provider.dart';
+import 'meal_photo.dart';
 import 'data/database_helper.dart';
 import 'data/meal_analyzer.dart';
+import 'meal_suggestions.dart';
 import 'food_dialog.dart';
 import 'food_search_screen.dart';
 import 'meal_helpers.dart';
@@ -120,14 +121,7 @@ class _MealScreenState extends State<MealScreen> {
     await _load();
   }
 
-  Future<String> _savePhoto(Uint8List bytes) async {
-    final dir = await getApplicationDocumentsDirectory();
-    final file = File(
-      '${dir.path}/meal_${DateTime.now().millisecondsSinceEpoch}.jpg',
-    );
-    await file.writeAsBytes(bytes);
-    return file.path;
-  }
+  Future<String> _savePhoto(Uint8List bytes) => saveMealPhoto(bytes);
 
   Future<void> _analyzeAndSave(
     String type,
@@ -156,6 +150,19 @@ class _MealScreenState extends State<MealScreen> {
       }
       await _load();
     } catch (e) {
+      if (photo != null) {
+        try {
+          final path = await _savePhoto(photo);
+          await _db.insertMeal(
+            Meal(userId: _userId, date: _dateIso, type: type, photoPath: path),
+          );
+          await _load();
+          _showError(
+            'Photo enregistrée. L\'analyse est saturée pour le moment : ajoutez les aliments avec +.',
+          );
+          return;
+        } catch (_) {}
+      }
       _showError(errMsg(e));
     } finally {
       if (mounted) setState(() => _loading = false);
@@ -166,9 +173,9 @@ class _MealScreenState extends State<MealScreen> {
     try {
       final x = await ImagePicker().pickImage(
         source: source,
-        maxWidth: 1280,
-        maxHeight: 1280,
-        imageQuality: 85,
+        maxWidth: 1024,
+        maxHeight: 1024,
+        imageQuality: 70,
       );
       if (x == null) return;
       final bytes = await x.readAsBytes();
@@ -277,12 +284,7 @@ class _MealScreenState extends State<MealScreen> {
     );
     if (!ok) return;
     await _db.deleteMeal(mw.meal.id!);
-    final p = mw.meal.photoPath;
-    if (p != null) {
-      try {
-        await File(p).delete();
-      } catch (_) {}
-    }
+    await deleteMealPhoto(mw.meal.photoPath);
     await _load();
   }
 
@@ -328,6 +330,27 @@ class _MealScreenState extends State<MealScreen> {
   }
 
   // ----- Feuille d'ajout -----
+
+  Future<void> _addSuggested(SuggestedMeal suggestion) async {
+    final mealId = await _db.insertMeal(
+      Meal(userId: _userId, date: _dateIso, type: suggestion.mealType),
+    );
+    for (final food in suggestion.foods) {
+      await _db.insertFood(
+        FoodItem(
+          mealId: mealId,
+          name: food.name,
+          quantityG: food.quantityG,
+          calories: food.calories,
+          protein: food.protein,
+          carbs: food.carbs,
+          fat: food.fat,
+        ),
+      );
+    }
+    await _load();
+  }
+
   void _openAddSheet() {
     var type = defaultType();
     showModalBottomSheet(
@@ -446,6 +469,37 @@ class _MealScreenState extends State<MealScreen> {
         fatGoal: targets?.fatG ?? goalFat,
         personalized: targets != null,
       ),
+      if (targets != null)
+        GeminiLoad<SuggestedMeal>(
+          token:
+              '${defaultType()}|${targets.kcal.round()}|${_meals.fold<int>(0, (sum, meal) => sum + meal.totalCalories)}|${context.watch<ProfileProvider>().profile?.preferences}|$_dateIso',
+          load: () {
+            final eaten = _meals.fold<int>(
+              0,
+              (sum, meal) => sum + meal.totalCalories,
+            );
+            final profile = context.read<ProfileProvider>().profile;
+            return MealSuggestions.suggest(
+              mealType: defaultType(),
+              remainingKcal: targets.kcal.round() - eaten,
+              preferences: profile?.preferences ?? const {},
+              eatenToday: [
+                for (final meal in _meals)
+                  for (final item in meal.items) item.name,
+              ],
+            );
+          },
+          loading: const Card(
+            child: Padding(
+              padding: EdgeInsets.all(16),
+              child: Text('OpenAI prépare un repas adapté…'),
+            ),
+          ),
+          builder: (context, suggestion) => _SuggestionCard(
+            meal: suggestion,
+            onAdd: () => _addSuggested(suggestion),
+          ),
+        ),
       if (targets == null)
         EntryCard(
           icon: Icons.insights_outlined,
@@ -818,6 +872,49 @@ class _MacroBar extends StatelessWidget {
   }
 }
 
+class _SuggestionCard extends StatelessWidget {
+  final SuggestedMeal meal;
+  final VoidCallback onAdd;
+
+  const _SuggestionCard({required this.meal, required this.onAdd});
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Card(
+      color: scheme.secondaryContainer,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Repas suggéré',
+              style: TextStyle(
+                color: scheme.onSecondaryContainer,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              meal.title,
+              style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            Text(meal.reason),
+            const SizedBox(height: 10),
+            FilledButton(
+              onPressed: onAdd,
+              child: const Text('Ajouter ce repas'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _MealCard extends StatelessWidget {
   final MealWithItems mw;
   final VoidCallback onDeleteMeal, onAddFood;
@@ -834,7 +931,7 @@ class _MealCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final photo = mw.meal.photoPath;
-    final hasPhoto = photo != null && File(photo).existsSync();
+    final hasPhoto = photo != null && mealPhotoExists(photo);
 
     return Card(
       child: Padding(
@@ -897,12 +994,7 @@ class _MealCard extends StatelessWidget {
               const SizedBox(height: 10),
               ClipRRect(
                 borderRadius: BorderRadius.circular(18),
-                child: Image.file(
-                  File(photo),
-                  height: 170,
-                  width: double.infinity,
-                  fit: BoxFit.cover,
-                ),
+                child: mealPhotoView(photo),
               ),
             ],
             if (mw.items.isNotEmpty) ...[

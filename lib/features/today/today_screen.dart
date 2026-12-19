@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 
 import '../../core/app_nav.dart';
 import '../../core/app_session.dart';
+import '../../core/gemini_load.dart';
 import '../auth/auth_provider.dart';
 import '../auth/sign_out_button.dart';
 import '../meals/data/database_helper.dart';
@@ -13,7 +14,10 @@ import '../weight/activity_provider.dart';
 import '../weight/activity_screen.dart';
 import '../weight/goal.dart';
 import '../weight/nutrition_calculation.dart';
+import '../weight/plan_screen.dart';
+import '../weight/profile_insight.dart';
 import '../weight/profile_provider.dart';
+import '../weight/user_profile.dart';
 import '../weight/weight_provider.dart';
 import '../weight/weight_screen.dart';
 
@@ -111,6 +115,11 @@ class _TodayScreenState extends State<TodayScreen> {
                       ?.copyWith(color: scheme.onSurfaceVariant),
                 ),
                 const SizedBox(height: 16),
+                _ProfileLine(
+                  profile: context.watch<ProfileProvider>().profile,
+                  weightKg: latest?.weightKg,
+                  loggedMinutes: activity.weekMinutes,
+                ),
                 _CalorieCard(
                   eaten: kcal,
                   goal: kcalGoal,
@@ -213,6 +222,59 @@ class _TodayScreenState extends State<TodayScreen> {
                 ],
               ],
             ),
+    );
+  }
+}
+
+class _ProfileLine extends StatelessWidget {
+  final UserProfile? profile;
+  final double? weightKg;
+  final int loggedMinutes;
+
+  const _ProfileLine({
+    required this.profile,
+    required this.weightKg,
+    required this.loggedMinutes,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    if (profile == null || weightKg == null) return const SizedBox.shrink();
+    final scheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: GeminiLoad<ProfileInsight>(
+        token: '${profile!.age}|${profile!.heightCm}|${profile!.activity}|$weightKg|$loggedMinutes',
+        load: () => ProfileInsight.analyze(
+          profile: profile!,
+          weightKg: weightKg,
+          loggedMinutes: loggedMinutes == 0 ? null : loggedMinutes,
+        ),
+        loading: Material(
+          color: scheme.primaryContainer,
+          borderRadius: BorderRadius.circular(16),
+          child: const ListTile(
+            leading: Icon(Icons.auto_awesome),
+            title: Text('OpenAI lit votre profil…'),
+          ),
+        ),
+        builder: (context, insight) => Material(
+          color: scheme.primaryContainer,
+          borderRadius: BorderRadius.circular(16),
+          child: ListTile(
+            leading: Icon(Icons.auto_awesome, color: scheme.onPrimaryContainer),
+            title: Text('Profil ${insight.name}'),
+            subtitle: Text(
+              '${insight.paceLabel} · ${insight.kcal.round()} kcal',
+            ),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const ProfileScreen()),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

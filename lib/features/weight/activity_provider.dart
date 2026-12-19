@@ -40,6 +40,7 @@ class ActivityProvider extends ChangeNotifier {
   int get todayMinutes => _todayMinutes;
   double get dayKcal => dayItems.fold(0.0, (s, a) => s + a.kcal);
   int get weekMinutes => _week.fold(0, (s, a) => s + a.durationMin);
+  double get weekKcal => _week.fold(0.0, (s, a) => s + a.kcal);
 
   /// Les minutes intenses comptent double (règle OMS).
   int get weekEquivalentMinutes => _week.fold(

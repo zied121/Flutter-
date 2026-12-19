@@ -5,6 +5,8 @@ import 'package:provider/provider.dart';
 import 'core/app_nav.dart';
 import 'core/local_database.dart';
 import 'core/theme_controller.dart';
+import 'features/club/club_provider.dart';
+import 'features/club/club_repository.dart';
 import 'features/auth/auth_provider.dart';
 import 'features/auth/auth_repository.dart';
 import 'features/auth/auth_screen.dart';
@@ -160,6 +162,7 @@ class NutriLensApp extends StatelessWidget {
         ChangeNotifierProvider(
           create: (_) => MarketplaceProvider(MarketplaceRepository()),
         ),
+        ChangeNotifierProvider(create: (_) => ClubProvider(ClubRepository())),
       ],
       child: const _NutriLensMaterial(),
     );
@@ -231,6 +234,8 @@ class _SessionBinderState extends State<SessionBinder> {
     await context.read<ActivityProvider>().bindSession();
     if (!mounted) return;
     await context.read<MarketplaceProvider>().bindSession();
+    if (!mounted) return;
+    await context.read<ClubProvider>().bindSession();
   }
 
   @override

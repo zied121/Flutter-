@@ -37,9 +37,11 @@ class NutritionCalculator {
     required GoalType goalType,
     double? targetWeightKg,
     DateTime? targetDate,
+    DateTime? now,
   }) {
     final bmrValue = bmr(profile, weightKg);
     final tdee = bmrValue * profile.activity.factor;
+    final today = now ?? DateTime.now();
 
     double adjust = switch (goalType) {
       GoalType.lose => -400,
@@ -51,7 +53,7 @@ class NutritionCalculator {
     if (goalType != GoalType.maintain &&
         targetWeightKg != null &&
         targetDate != null) {
-      final days = targetDate.difference(DateTime.now()).inDays;
+      final days = targetDate.difference(today).inDays;
       if (days > 0) {
         final needed = (targetWeightKg - weightKg) * _kcalPerKg / days;
         if (needed.abs() > _maxDailyAdjust) {

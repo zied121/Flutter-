@@ -35,10 +35,22 @@ class ProfileProvider extends ChangeNotifier {
         heightCm: prefs.getDouble(_key('p_height')) ?? 170,
         activity: ActivityLevel.values
             .byName(prefs.getString(_key('p_activity')) ?? 'light'),
+        preferences: _preferences(prefs.getString(_key('p_prefs'))),
       );
     }
     _loading = false;
     notifyListeners();
+  }
+
+  Set<FoodPreference> _preferences(String? raw) {
+    if (raw == null || raw.trim().isEmpty) return const {};
+    final found = <FoodPreference>{};
+    for (final part in raw.split(',')) {
+      for (final pref in FoodPreference.values) {
+        if (pref.name == part.trim()) found.add(pref);
+      }
+    }
+    return found;
   }
 
   Future<void> save(UserProfile p) async {
@@ -47,6 +59,10 @@ class ProfileProvider extends ChangeNotifier {
     await prefs.setInt(_key('p_age'), p.age);
     await prefs.setDouble(_key('p_height'), p.heightCm);
     await prefs.setString(_key('p_activity'), p.activity.name);
+    await prefs.setString(
+      _key('p_prefs'),
+      p.preferences.map((item) => item.name).join(','),
+    );
     _profile = p;
     notifyListeners();
   }

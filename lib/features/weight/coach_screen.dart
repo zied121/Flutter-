@@ -3,13 +3,17 @@ import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/app_nav.dart';
+import '../../core/gemini_load.dart';
 import 'activity_provider.dart';
 import 'coach_service.dart';
 import 'goal.dart';
 import 'health_service.dart';
 import 'milestone_planner.dart';
 import 'nutrition_calculation.dart';
+import 'profile_insight.dart';
 import 'profile_provider.dart';
+import 'weekly_review.dart';
+import 'weight_forecast.dart';
 import 'weight_provider.dart';
 import '../../core/app_session.dart';
 import '../auth/sign_out_button.dart';
@@ -28,6 +32,8 @@ class _CoachScreenState extends State<CoachScreen> {
   final _scrollController = ScrollController();
   final List<ChatMessage> _messages = [];
   bool _loading = false;
+  int _mealDays = 0;
+  int _weekMealKcal = 0;
 
   @override
   void initState() {
@@ -35,15 +41,26 @@ class _CoachScreenState extends State<CoachScreen> {
     _messages.add(
       ChatMessage(isUser: false, text: 'Je prépare votre bilan du jour.'),
     );
-    WidgetsBinding.instance.addPostFrameCallback((_) => _greet());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _greet();
+      _loadWeekMeals();
+    });
   }
 
   Future<void> _greet() async {
     final facts = await _facts();
     if (!mounted) return;
     if (_messages.length != 1 || _messages.first.isUser) return;
+    String text;
+    try {
+      text = await _service.greet(facts);
+    } catch (_) {
+      text = coachGreeting(facts);
+    }
+    if (!mounted) return;
+    if (_messages.length != 1 || _messages.first.isUser) return;
     setState(() {
-      _messages[0] = ChatMessage(isUser: false, text: coachGreeting(facts));
+      _messages[0] = ChatMessage(isUser: false, text: text);
     });
   }
 
@@ -52,6 +69,30 @@ class _CoachScreenState extends State<CoachScreen> {
     _textController.dispose();
     _scrollController.dispose();
     super.dispose();
+  }
+
+  Future<void> _loadWeekMeals() async {
+    final now = DateTime.now();
+    final start = DateTime(now.year, now.month, now.day - (now.weekday - 1));
+    var days = 0;
+    var kcal = 0;
+    for (var i = 0; i < 7; i++) {
+      final day = start.add(Duration(days: i));
+      if (day.isAfter(now)) break;
+      try {
+        final meals = await DatabaseHelper.instance.getMealsByDate(
+          DateFormat('yyyy-MM-dd').format(day),
+          signedInUserId,
+        );
+        if (meals.isNotEmpty) days++;
+        kcal += meals.fold<int>(0, (sum, meal) => sum + meal.totalCalories);
+      } catch (_) {}
+    }
+    if (!mounted) return;
+    setState(() {
+      _mealDays = days;
+      _weekMealKcal = kcal;
+    });
   }
 
   Future<CoachFacts> _facts() async {
@@ -83,6 +124,20 @@ class _CoachScreenState extends State<CoachScreen> {
       }
     } catch (_) {}
     final plan = goal == null ? null : MilestonePlanner.build(goal, wp.entries);
+    ProfileInsight? insight;
+    WeightForecast? forecast;
+    try {
+      insight = profile == null
+          ? null
+          : await ProfileInsight.analyze(
+              profile: profile,
+              weightKg: wp.latest?.weightKg,
+              loggedMinutes: activity.weekMinutes == 0
+                  ? null
+                  : activity.weekMinutes,
+            );
+      forecast = await WeightForecast.analyze(wp.entries, goal: goal);
+    } catch (_) {}
     return CoachFacts(
       weightKg: wp.latest?.weightKg,
       goalLabel: goal?.type.label,
@@ -99,6 +154,8 @@ class _CoachScreenState extends State<CoachScreen> {
       proteinTodayG: proteinToday,
       mealCount: mealCount,
       activityMinutes: activity.todayMinutes,
+      profileName: insight?.name,
+      forecastLine: forecast?.headline,
     );
   }
 
@@ -124,6 +181,12 @@ class _CoachScreenState extends State<CoachScreen> {
       b.writeln('Poids actuel : ${wp.latest!.weightKg.toStringAsFixed(1)} kg.');
     } else {
       b.writeln('Poids actuel : Aucune pesée enregistrée.');
+    }
+    if (facts.profileName != null) {
+      b.writeln('Profil détecté : ${facts.profileName}.');
+    }
+    if (facts.forecastLine != null) {
+      b.writeln('Prévision : ${facts.forecastLine}');
     }
 
     final cutoff = DateTime.now().subtract(const Duration(days: 14));
@@ -326,6 +389,7 @@ class _CoachScreenState extends State<CoachScreen> {
             ),
           ),
 
+          _WeekPanel(mealDays: _mealDays, mealKcal: _weekMealKcal),
           // Liste des messages du chatbot
           Expanded(
             child: ListView.builder(
@@ -433,6 +497,103 @@ class _CoachScreenState extends State<CoachScreen> {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _WeekPanel extends StatelessWidget {
+  final int mealDays;
+  final int mealKcal;
+
+  const _WeekPanel({required this.mealDays, required this.mealKcal});
+
+  @override
+  Widget build(BuildContext context) {
+    final weights = context.watch<WeightProvider>();
+    final activity = context.watch<ActivityProvider>();
+    final profile = context.watch<ProfileProvider>().profile;
+    final scheme = Theme.of(context).colorScheme;
+    final token =
+        '${activity.weekEquivalentMinutes}|${activity.weekKcal}|$mealDays|$mealKcal|${profile?.age}|${weights.goal?.targetWeightKg}|${weights.latest?.weightKg}|${weights.entries.length}';
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+      child: GeminiLoad<WeeklyReview>(
+        token: token,
+        load: () async {
+          ProfileInsight? insight;
+          WeightForecast? forecast;
+          try {
+            insight = profile == null
+                ? null
+                : await ProfileInsight.analyze(
+                    profile: profile,
+                    weightKg: weights.latest?.weightKg,
+                    loggedMinutes: activity.weekMinutes == 0
+                        ? null
+                        : activity.weekMinutes,
+                  );
+            forecast = await WeightForecast.analyze(
+              weights.entries,
+              goal: weights.goal,
+            );
+          } catch (_) {}
+          return WeeklyReview.analyze(
+            weekMinutes: activity.weekEquivalentMinutes,
+            weekActivityKcal: activity.weekKcal,
+            mealDays: mealDays,
+            mealKcal: mealKcal,
+            hasProfile: profile != null,
+            hasGoal: weights.goal != null,
+            hasWeighIn: weights.latest != null,
+            insight: insight,
+            forecast: forecast,
+          );
+        },
+        loading: const Card(
+          child: Padding(
+            padding: EdgeInsets.all(14),
+            child: Text('OpenAI rédige le bilan de la semaine…'),
+          ),
+        ),
+        builder: (context, review) => Card(
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Bilan de la semaine',
+                  style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(review.body),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final badge in review.badges)
+                      Chip(
+                        visualDensity: VisualDensity.compact,
+                        avatar: Icon(
+                          badge.earned
+                              ? Icons.check_circle
+                              : Icons.circle_outlined,
+                          size: 16,
+                          color: badge.earned ? scheme.primary : scheme.outline,
+                        ),
+                        label: Text(badge.label),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

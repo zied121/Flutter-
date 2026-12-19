@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../auth/sign_out_button.dart';
 import 'marketplace_provider.dart';
 import 'models.dart';
 import 'my_orders_screen.dart';
@@ -29,7 +30,8 @@ class _AdminScreenState extends State<AdminScreen> {
       length: 3,
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('Administration'),
+          title: const Text('Gérer la boutique'),
+          actions: const [SignOutButton()],
           bottom: const TabBar(
             tabs: [
               Tab(text: 'Catégories'),

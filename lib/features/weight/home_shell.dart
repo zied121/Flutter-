@@ -3,6 +3,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/app_nav.dart';
+import '../auth/auth_provider.dart';
+import '../club/club_admin_screen.dart';
+import '../club/club_screen.dart';
+import '../marketplace/admin_screen.dart';
 import '../marketplace/marketplace_screen.dart';
 import '../meals/meal_screen.dart';
 import '../today/today_screen.dart';
@@ -18,6 +22,7 @@ class HomeShell extends StatelessWidget {
     ProgressHub(),
     CoachScreen(),
     MarketplaceScreen(),
+    ClubScreen(),
   ];
 
   void _select(BuildContext context, int i) {
@@ -29,6 +34,8 @@ class HomeShell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isAdmin = context.watch<AuthProvider>().user?.isAdmin ?? false;
+    if (isAdmin) return const _AdminShell();
     final index = context.watch<AppNav>().index;
     final wide = MediaQuery.sizeOf(context).width >= 900;
     final body = IndexedStack(index: index, children: _pages);
@@ -66,6 +73,11 @@ class HomeShell extends StatelessWidget {
                   icon: Icon(Icons.storefront_outlined),
                   selectedIcon: Icon(Icons.storefront),
                   label: Text('Boutique'),
+                ),
+                NavigationRailDestination(
+                  icon: Icon(Icons.fitness_center_outlined),
+                  selectedIcon: Icon(Icons.fitness_center),
+                  label: Text('Club'),
                 ),
               ],
             ),
@@ -107,7 +119,86 @@ class HomeShell extends StatelessWidget {
             selectedIcon: Icon(Icons.storefront),
             label: 'Boutique',
           ),
+          NavigationDestination(
+            icon: Icon(Icons.fitness_center_outlined),
+            selectedIcon: Icon(Icons.fitness_center),
+            label: 'Club',
+          ),
         ],
+      ),
+    );
+  }
+}
+
+class _AdminShell extends StatefulWidget {
+  const _AdminShell();
+
+  @override
+  State<_AdminShell> createState() => _AdminShellState();
+}
+
+class _AdminShellState extends State<_AdminShell> {
+  var _index = 0;
+
+  static const _pages = [AdminScreen(), ClubAdminScreen()];
+
+  void _select(int index) {
+    if (_index == index) return;
+    HapticFeedback.selectionClick();
+    setState(() => _index = index);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final wide = MediaQuery.sizeOf(context).width >= 900;
+    final body = IndexedStack(index: _index, children: _pages);
+    const destinations = [
+      NavigationDestination(
+        icon: Icon(Icons.storefront_outlined),
+        selectedIcon: Icon(Icons.storefront),
+        label: 'Boutique',
+      ),
+      NavigationDestination(
+        icon: Icon(Icons.fitness_center_outlined),
+        selectedIcon: Icon(Icons.fitness_center),
+        label: 'Cours',
+      ),
+    ];
+
+    if (wide) {
+      return Scaffold(
+        body: Row(
+          children: [
+            NavigationRail(
+              selectedIndex: _index,
+              onDestinationSelected: _select,
+              labelType: NavigationRailLabelType.all,
+              destinations: const [
+                NavigationRailDestination(
+                  icon: Icon(Icons.storefront_outlined),
+                  selectedIcon: Icon(Icons.storefront),
+                  label: Text('Boutique'),
+                ),
+                NavigationRailDestination(
+                  icon: Icon(Icons.fitness_center_outlined),
+                  selectedIcon: Icon(Icons.fitness_center),
+                  label: Text('Cours'),
+                ),
+              ],
+            ),
+            const VerticalDivider(width: 1),
+            Expanded(child: body),
+          ],
+        ),
+      );
+    }
+
+    return Scaffold(
+      body: body,
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: _index,
+        onDestinationSelected: _select,
+        destinations: destinations,
       ),
     );
   }

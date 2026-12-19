@@ -4,6 +4,16 @@ extension SexX on Sex {
   String get label => this == Sex.male ? 'Homme' : 'Femme';
 }
 
+enum FoodPreference { vegetarian, lactoseFree, highProtein }
+
+extension FoodPreferenceX on FoodPreference {
+  String get label => switch (this) {
+    FoodPreference.vegetarian => 'Végétarien',
+    FoodPreference.lactoseFree => 'Sans lactose',
+    FoodPreference.highProtein => 'Riche en protéines',
+  };
+}
+
 enum ActivityLevel { sedentary, light, moderate, high, extreme }
 
 extension ActivityLevelX on ActivityLevel {
@@ -29,11 +39,13 @@ class UserProfile {
   final int age;
   final double heightCm;
   final ActivityLevel activity;
+  final Set<FoodPreference> preferences;
 
   const UserProfile({
     required this.sex,
     required this.age,
     required this.heightCm,
     required this.activity,
+    this.preferences = const {},
   });
 }

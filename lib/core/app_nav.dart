@@ -6,6 +6,7 @@ class AppSection {
   static const progress = 2;
   static const coach = 3;
   static const shop = 4;
+  static const club = 5;
 }
 
 class AppNav extends ChangeNotifier {
